@@ -6,6 +6,7 @@ from pathlib import Path
 import yaml
 from hdx.location.country import Country
 
+from hdx.scraper.cod_ab_global.catalog import read_catalog
 from hdx.scraper.cod_ab_global.config import ARCGIS_SERVICES_URL
 
 # Mirrors refactor.py's column list; written as cod_ab:* STAC properties so
@@ -65,19 +66,18 @@ def _current_cod_ab_fields(data: dict) -> dict:
 
 def metadata_is_stale(service_dir: Path, meta: dict) -> bool:
     """Return True if catalog.json's cod_ab:* properties differ from `meta`."""
-    catalog_path = service_dir / "catalog.json"
-    if not catalog_path.exists():
+    if not (service_dir / "catalog.json").exists():
         return False
-    data = json.loads(catalog_path.read_text())
+    data = read_catalog(service_dir)
     return _current_cod_ab_fields(data) != expected_cod_ab_fields(meta)
 
 
 def enrich_service_catalog(service_dir: Path, meta: dict) -> None:
     """Write COD_Global_Metadata fields as cod_ab:* properties in catalog.json."""
     catalog_path = service_dir / "catalog.json"
-    if not catalog_path.exists():
+    data = read_catalog(service_dir)
+    if not data:
         return
-    data = json.loads(catalog_path.read_text())
     for key in _current_cod_ab_fields(data):
         del data[key]
     data.update(expected_cod_ab_fields(meta))
