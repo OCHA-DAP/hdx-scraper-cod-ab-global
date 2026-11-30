@@ -72,7 +72,27 @@ def extract_service(
         return layer_updated, False
 
     logger.info("Extracting %s (source changed)", service_name)
-    rmtree(version_dir, ignore_errors=True)
+    # Hidden staging dir: never synced, and version_dir survives a failure.
+    # Same <iso3>/<version> leaf names, since portolan derives titles from them.
+    staging_dir = original_dir / ".extract" / iso3 / version
+    rmtree(staging_dir, ignore_errors=True)
+    try:
+        _extract_to(staging_dir, service_url, service_name, token, metadata)
+        rmtree(version_dir, ignore_errors=True)
+        version_dir.parent.mkdir(parents=True, exist_ok=True)
+        staging_dir.rename(version_dir)
+    finally:
+        rmtree(staging_dir, ignore_errors=True)
+    return layer_updated, True
+
+
+def _extract_to(
+    output_dir: Path,
+    service_url: str,
+    service_name: str,
+    token: str,
+    metadata: dict[str, dict],
+) -> None:
     options = ExtractionOptions(
         token=token,
         output_crs="EPSG:4326",
@@ -81,20 +101,19 @@ def extract_service(
         timeout=300,
     )
     report = extract_arcgis_catalog(
-        service_url, version_dir, layer_exclude=["*_em"], options=options
+        service_url, output_dir, layer_exclude=["*_em"], options=options
     )
     if report.summary.failed:
         msg = f"{report.summary.failed} layer(s) failed to extract for {service_name}"
         raise RuntimeError(msg)
 
-    for parquet_path in version_dir.glob("*/*.parquet"):
+    for parquet_path in output_dir.glob("*/*.parquet"):
         tmp_path = parquet_path.with_suffix(".gpq2.tmp")
         _write_gpq2(parquet_path, tmp_path)
         tmp_path.replace(parquet_path)
 
     meta = metadata.get(service_name.lower())
-    write_service_metadata(version_dir, service_name, meta)
-    return layer_updated, True
+    write_service_metadata(output_dir, service_name, meta)
 
 
 def remove_stale_services(services: list[str], work_dir: Path) -> None:

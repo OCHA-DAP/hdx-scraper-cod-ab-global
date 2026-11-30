@@ -64,11 +64,6 @@ def _current_cod_ab_fields(data: dict) -> dict:
     return {k: v for k, v in data.items() if k.startswith("cod_ab:")}
 
 
-def has_cod_ab_fields(service_dir: Path) -> bool:
-    """Return True if catalog.json holds any cod_ab:* properties."""
-    return bool(_current_cod_ab_fields(read_catalog(service_dir)))
-
-
 def metadata_is_stale(service_dir: Path, meta: dict) -> bool:
     """Return True if catalog.json's cod_ab:* properties differ from `meta`."""
     if not (service_dir / "catalog.json").exists():

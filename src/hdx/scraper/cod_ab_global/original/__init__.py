@@ -28,7 +28,6 @@ from hdx.scraper.cod_ab_global.utils import (
 from ._extract import extract_service, remove_stale_services, service_to_path
 from ._metadata import (
     enrich_service_catalog,
-    has_cod_ab_fields,
     metadata_is_stale,
     write_service_metadata,
 )
@@ -49,10 +48,8 @@ def _catalog_service(
         override = admin_level_full_overrides.get(iso3.upper())
         if override is not None:
             meta = {**meta, "admin_level_full": override}
-    if not meta and has_cod_ab_fields(version_dir):
-        logger.warning(
-            "No COD_Global_Metadata row for %s, keeping old fields", service_name
-        )
+    if not meta:
+        logger.warning("No COD_Global_Metadata row for %s", service_name)
     if not changed:
         if not meta or not metadata_is_stale(version_dir, meta):
             return
@@ -105,11 +102,13 @@ def run(original_dir: Path) -> None:
                 changed_services[sn] = changed
             except Exception:
                 logger.exception("Extraction failed for %s, skipping", sn)
+                # Its files are untouched, so they still match the stored fingerprint.
+                if sn.lower() in stored_fingerprints:
+                    new_fingerprints[sn.lower()] = stored_fingerprints[sn.lower()]
 
     write_json_state(fingerprints_path, new_fingerprints)
     remove_stale_services(services, original_dir)
 
-    # Failed services store no fingerprint and stay uncataloged until re-extracted.
     for service_name in sorted(changed_services):
         _catalog_service(
             original_dir,

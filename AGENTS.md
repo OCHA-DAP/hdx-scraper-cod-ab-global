@@ -157,7 +157,10 @@ Each tree fingerprints only its own immediate upstream input, independently:
 - **`original/`**: `original/_extract.py::extract_service()` fetches `editingInfo.lastEditDate`
   per ArcGIS layer and compares it to the value stored in `original/.state/fingerprints.json`.
   A service is skipped (no ArcGIS re-extraction) only if every layer's timestamp is
-  unchanged, any change re-extracts the whole service via `extract_arcgis_catalog()`.
+  unchanged, any change re-extracts the whole service via `extract_arcgis_catalog()`
+  into the hidden `original/.extract/` and swaps it in only on success. A failure,
+  including any failed layer in the extraction report, leaves the service's files and
+  stored fingerprint as they were, skips cataloging it this run, and retries next run.
   A skipped service whose `cod_ab:*` properties in `catalog.json` differ from its
   `COD_Global_Metadata` row (`original/_metadata.py::metadata_is_stale()`) gets a fresh
   `metadata.yaml`, a `portolan add` without re-tiling and re-enriched `cod_ab:*` fields.
