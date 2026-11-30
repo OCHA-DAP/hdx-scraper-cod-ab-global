@@ -88,16 +88,28 @@ def _swap_in(staging_dir: Path, version_dir: Path) -> None:
     """Replace version_dir with staging_dir, restoring the old dir on failure."""
     old_dir = staging_dir.with_name(f"{staging_dir.name}.old")
     rmtree(old_dir, ignore_errors=True)
-    if version_dir.exists():
+    moved = version_dir.exists()
+    if moved:
         version_dir.rename(old_dir)
     try:
         version_dir.parent.mkdir(parents=True, exist_ok=True)
         staging_dir.rename(version_dir)
     except OSError:
-        if old_dir.exists():
+        if moved:
             old_dir.rename(version_dir)
         raise
     rmtree(old_dir, ignore_errors=True)
+
+
+def reset_staging(original_dir: Path) -> None:
+    """Restore old service dirs a crash left mid-swap, then clear .extract/."""
+    staging_root = original_dir / ".extract"
+    for old_dir in staging_root.glob("*/*.old"):
+        version_dir = original_dir / old_dir.parent.name / old_dir.name[: -len(".old")]
+        if not version_dir.exists():
+            version_dir.parent.mkdir(parents=True, exist_ok=True)
+            old_dir.rename(version_dir)
+    rmtree(staging_root, ignore_errors=True)
 
 
 def _extract_to(

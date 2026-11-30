@@ -7,7 +7,6 @@ ArcGIS lastEditDate fingerprint is unchanged. Metadata-only changes re-catalog i
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from shutil import rmtree
 from subprocess import CalledProcessError
 
 from hdx.scraper.cod_ab_global.catalog import (
@@ -26,7 +25,12 @@ from hdx.scraper.cod_ab_global.utils import (
     list_services,
 )
 
-from ._extract import extract_service, remove_stale_services, service_to_path
+from ._extract import (
+    extract_service,
+    remove_stale_services,
+    reset_staging,
+    service_to_path,
+)
 from ._metadata import (
     enrich_service_catalog,
     metadata_is_stale,
@@ -91,7 +95,7 @@ def run(original_dir: Path) -> None:
 
     changed_services: dict[str, bool] = {}
     new_fingerprints: dict[str, dict[str, str]] = {}
-    rmtree(original_dir / ".extract", ignore_errors=True)
+    reset_staging(original_dir)
 
     with ThreadPoolExecutor(max_workers=16) as pool:
         futures = {
@@ -115,12 +119,17 @@ def run(original_dir: Path) -> None:
     remove_stale_services(services, original_dir)
 
     for service_name in sorted(changed_services):
-        if not _catalog_service(
-            original_dir,
-            service_name,
-            metadata.get(service_name.lower()),
-            changed=changed_services[service_name],
-        ):
+        try:
+            cataloged = _catalog_service(
+                original_dir,
+                service_name,
+                metadata.get(service_name.lower()),
+                changed=changed_services[service_name],
+            )
+        except Exception:
+            logger.exception("Cataloging failed for %s", service_name)
+            cataloged = not changed_services[service_name]
+        if not cataloged:
             # No fingerprint means the next run re-extracts and re-catalogs it.
             new_fingerprints.pop(service_name.lower(), None)
     write_json_state(fingerprints_path, new_fingerprints)
