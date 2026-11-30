@@ -44,21 +44,43 @@ _COD_AB_METADATA_FIELDS = [
 ]
 
 
+def expected_cod_ab_fields(meta: dict) -> dict:
+    """Return the cod_ab:* properties a service's catalog.json should hold."""
+    fields = {}
+    for field in _COD_AB_METADATA_FIELDS:
+        value = meta.get(field)
+        if value is not None and str(value).strip():
+            fields[f"cod_ab:{field}"] = value
+    iso3 = (meta.get("country_iso3") or "").upper()
+    if "cod_ab:country_iso2" not in fields:
+        iso2 = Country.get_iso2_from_iso3(iso3) if iso3 else None
+        if iso2:
+            fields["cod_ab:country_iso2"] = iso2
+    return fields
+
+
+def _current_cod_ab_fields(data: dict) -> dict:
+    return {k: v for k, v in data.items() if k.startswith("cod_ab:")}
+
+
+def metadata_is_stale(service_dir: Path, meta: dict) -> bool:
+    """Return True if catalog.json's cod_ab:* properties differ from `meta`."""
+    catalog_path = service_dir / "catalog.json"
+    if not catalog_path.exists():
+        return False
+    data = json.loads(catalog_path.read_text())
+    return _current_cod_ab_fields(data) != expected_cod_ab_fields(meta)
+
+
 def enrich_service_catalog(service_dir: Path, meta: dict) -> None:
     """Write COD_Global_Metadata fields as cod_ab:* properties in catalog.json."""
     catalog_path = service_dir / "catalog.json"
     if not catalog_path.exists():
         return
     data = json.loads(catalog_path.read_text())
-    for field in _COD_AB_METADATA_FIELDS:
-        value = meta.get(field)
-        if value is not None and str(value).strip():
-            data[f"cod_ab:{field}"] = value
-    iso3 = (meta.get("country_iso3") or "").upper()
-    if "cod_ab:country_iso2" not in data:
-        iso2 = Country.get_iso2_from_iso3(iso3) if iso3 else None
-        if iso2:
-            data["cod_ab:country_iso2"] = iso2
+    for key in _current_cod_ab_fields(data):
+        del data[key]
+    data.update(expected_cod_ab_fields(meta))
     catalog_path.write_text(json.dumps(data, indent=2))
 
 

@@ -59,7 +59,8 @@ Stages, in order:
    unchanged. The root `catalog.json` is uploaded every run.
 7. `hdx_export.run()`: builds GDBs and CSVs for `original` and `matched` into
    `HDX_EXPORT_OUTPUT_DIR`. With `HDX_EXPORT_PUSH=true` it pushes each dataset whose data
-   fingerprint differs from `../.hdx_export/push_state.json` for the configured site.
+   fingerprint differs from `../.hdx_export/push_state.json` for the configured site. The
+   metadata fingerprint also hashes each service's `cod_ab:*` catalog fields.
    Changes to dataset metadata code (notes, tags, `cod_level`) alone do not trigger a push.
 
 Set `PORTOLAN_WORK_DIR=./portolan` in `.env` for a persistent, gitignored work directory.
@@ -157,6 +158,10 @@ Each tree fingerprints only its own immediate upstream input, independently:
   per ArcGIS layer and compares it to the value stored in `original/.state/fingerprints.json`.
   A service is skipped (no ArcGIS re-extraction) only if every layer's timestamp is
   unchanged, any change re-extracts the whole service via `extract_arcgis_catalog()`.
+  A skipped service whose `cod_ab:*` properties in `catalog.json` differ from its
+  `COD_Global_Metadata` row (`original/_metadata.py::metadata_is_stale()`) gets a fresh
+  `metadata.yaml`, a `portolan add` without re-tiling and re-enriched `cod_ab:*` fields.
+  Downstream trees react only when `admin_level_full` changes, which picks a different seed.
 - **`extended/`, `matched/`**: each fingerprints its deepest upstream seed parquet as
   `[size, mtime_ns]` (`catalog/_tree.py::file_fingerprint()`), stored in
   `<tree>/.state/fingerprints.json`. A service is reprocessed only if that fingerprint

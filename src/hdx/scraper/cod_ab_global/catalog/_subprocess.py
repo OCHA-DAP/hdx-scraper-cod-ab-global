@@ -18,14 +18,20 @@ def _portolan(args: list[str], cwd: Path) -> None:
 
 
 def portolan_add(
-    cwd: Path, rel_path: str, workers: str, *, datetime_: str | None = None
+    cwd: Path,
+    rel_path: str,
+    workers: str,
+    *,
+    datetime_: str | None = None,
+    pmtiles: bool = True,
 ) -> None:
     """Run `portolan add` for one service dir, logging (not raising) on failure."""
     args = ["add", rel_path, "--workers", workers, "--force"]
     if datetime_:
         args += ["--datetime", datetime_]
     try:
-        build_pmtiles(cwd / rel_path)
+        if pmtiles:
+            build_pmtiles(cwd / rel_path)
         _portolan(args, cwd=cwd)
     except (CalledProcessError, RuntimeError, ValueError, MemoryError):
         logger.warning("portolan add failed for %s (continuing)", rel_path)

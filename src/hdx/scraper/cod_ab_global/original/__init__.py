@@ -1,7 +1,7 @@
 """Mirror OCHA COD-AB ArcGIS FeatureServer services into original/.
 
 Uses portolan's native extract_arcgis_catalog(), skipping a service when its
-ArcGIS lastEditDate fingerprint is unchanged from the last successful run.
+ArcGIS lastEditDate fingerprint is unchanged. Metadata-only changes re-catalog it.
 """
 
 import logging
@@ -26,9 +26,44 @@ from hdx.scraper.cod_ab_global.utils import (
 )
 
 from ._extract import extract_service, remove_stale_services, service_to_path
-from ._metadata import enrich_service_catalog
+from ._metadata import (
+    enrich_service_catalog,
+    metadata_is_stale,
+    write_service_metadata,
+)
 
 logger = logging.getLogger(__name__)
+
+
+def _catalog_service(
+    original_dir: Path, service_name: str, meta: dict | None, *, changed: bool
+) -> None:
+    """Catalog a re-extracted service, or refresh a stale one's metadata only."""
+    iso3, version = service_to_path(service_name)
+    version_dir = original_dir / iso3 / version
+    if not version_dir.exists():
+        return
+
+    if meta:
+        override = admin_level_full_overrides.get(iso3.upper())
+        if override is not None:
+            meta = {**meta, "admin_level_full": override}
+    if not changed:
+        if not meta or not metadata_is_stale(version_dir, meta):
+            return
+        logger.info("Updating metadata for %s", service_name)
+        write_service_metadata(version_dir, service_name, meta)
+
+    date_valid_on = (meta.get("date_valid_on") or "").strip() if meta else ""
+    portolan_add(
+        original_dir,
+        f"{iso3}/{version}/",
+        str(PORTOLAN_WORKERS),
+        datetime_=date_valid_on or None,
+        pmtiles=changed,
+    )
+    if meta:
+        enrich_service_catalog(version_dir, meta)
 
 
 def run(original_dir: Path) -> None:
@@ -69,23 +104,13 @@ def run(original_dir: Path) -> None:
     write_json_state(fingerprints_path, new_fingerprints)
     remove_stale_services(services, original_dir)
 
-    workers = str(PORTOLAN_WORKERS)
     for service_name in sorted(services):
-        iso3, version = service_to_path(service_name)
-        version_dir = original_dir / iso3 / version
-        if not version_dir.exists() or not changed_services.get(service_name, False):
-            continue
-
-        meta = metadata.get(service_name.lower())
-        date_valid_on = (meta.get("date_valid_on") or "").strip() if meta else ""
-        portolan_add(
-            original_dir, f"{iso3}/{version}/", workers, datetime_=date_valid_on or None
+        _catalog_service(
+            original_dir,
+            service_name,
+            metadata.get(service_name.lower()),
+            changed=changed_services.get(service_name, False),
         )
-        if meta:
-            override = admin_level_full_overrides.get(iso3.upper())
-            if override is not None:
-                meta = {**meta, "admin_level_full": override}
-            enrich_service_catalog(version_dir, meta)
 
     try:
         _portolan(["stac-geoparquet"], cwd=original_dir)
