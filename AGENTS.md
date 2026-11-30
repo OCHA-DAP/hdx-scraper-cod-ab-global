@@ -166,6 +166,11 @@ Each tree fingerprints only its own immediate upstream input, independently:
   A skipped service whose `cod_ab:*` properties in `catalog.json` differ from its
   `COD_Global_Metadata` row (`original/_metadata.py::metadata_is_stale()`) gets a fresh
   `metadata.yaml`, a `portolan add` without re-tiling and re-enriched `cod_ab:*` fields.
+  The update is held, with a warning, while it would change `version` or
+  `admin_level_full` to something the served layers lack
+  (`original/_metadata.py::metadata_ahead_of_data()`): a `latest` row naming a version
+  with no `original/<iso3>/<version>/`, a versioned row naming another version, or a
+  level deeper than the deepest admin parquet. Re-extracted services are not held.
   Downstream trees react only when `admin_level_full` changes, which picks a different seed.
 - **`extended/`, `matched/`**: each fingerprints its deepest upstream seed parquet as
   `[size, mtime_ns]` (`catalog/_tree.py::file_fingerprint()`), stored in

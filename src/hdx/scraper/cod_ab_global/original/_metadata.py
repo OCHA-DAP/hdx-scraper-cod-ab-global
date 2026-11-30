@@ -6,7 +6,7 @@ from pathlib import Path
 import yaml
 from hdx.location.country import Country
 
-from hdx.scraper.cod_ab_global.catalog import read_catalog
+from hdx.scraper.cod_ab_global.catalog import admin_layers, read_catalog
 from hdx.scraper.cod_ab_global.config import ARCGIS_SERVICES_URL
 
 # Mirrors refactor.py's column list; written as cod_ab:* STAC properties so
@@ -70,6 +70,28 @@ def metadata_is_stale(service_dir: Path, meta: dict) -> bool:
         return False
     data = read_catalog(service_dir)
     return _current_cod_ab_fields(data) != expected_cod_ab_fields(meta)
+
+
+def metadata_ahead_of_data(service_dir: Path, meta: dict) -> str | None:
+    """Return why `meta` describes data not yet served, or None if it matches."""
+    current = read_catalog(service_dir)
+    iso3, dir_version = service_dir.parent.name, service_dir.name
+
+    new_version = str(meta.get("version") or "").strip().lower()
+    if new_version and new_version != str(current.get("cod_ab:version", "")).lower():
+        published = dir_version if dir_version != "latest" else None
+        if published is None and not (service_dir.parent / new_version).exists():
+            return f"version {new_version} has no published service"
+        if published is not None and new_version != published:
+            return f"version {new_version} does not match service {published}"
+
+    new_level = meta.get("admin_level_full")
+    if new_level is not None and new_level != current.get("cod_ab:admin_level_full"):
+        layers = admin_layers(service_dir, iso3)
+        deepest = layers[-1][0] if layers else None
+        if deepest is not None and int(new_level) > deepest:
+            return f"admin_level_full {new_level} exceeds served admin{deepest}"
+    return None
 
 
 def enrich_service_catalog(service_dir: Path, meta: dict) -> None:

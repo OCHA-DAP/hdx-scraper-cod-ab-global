@@ -33,6 +33,7 @@ from ._extract import (
 )
 from ._metadata import (
     enrich_service_catalog,
+    metadata_ahead_of_data,
     metadata_is_stale,
     write_service_metadata,
 )
@@ -60,6 +61,9 @@ def _catalog_service(
         logger.warning("No COD_Global_Metadata row for %s", service_name)
     if not changed:
         if not meta or not metadata_is_stale(version_dir, meta):
+            return True
+        if reason := metadata_ahead_of_data(version_dir, meta):
+            logger.warning("Holding metadata for %s: %s", service_name, reason)
             return True
         logger.info("Updating metadata for %s", service_name)
         write_service_metadata(version_dir, service_name, meta)
