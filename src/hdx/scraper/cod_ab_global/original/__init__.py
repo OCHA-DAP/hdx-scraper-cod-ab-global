@@ -54,7 +54,7 @@ def _catalog_service(
         return True
 
     if meta:
-        override = admin_level_full_overrides.get(iso3.upper())
+        override = admin_level_full_overrides.get(service_name.lower())
         if override is not None:
             meta = {**meta, "admin_level_full": override}
     if not meta:
