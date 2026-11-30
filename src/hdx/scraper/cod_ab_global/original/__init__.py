@@ -28,6 +28,7 @@ from hdx.scraper.cod_ab_global.utils import (
 from ._extract import extract_service, remove_stale_services, service_to_path
 from ._metadata import (
     enrich_service_catalog,
+    has_cod_ab_fields,
     metadata_is_stale,
     write_service_metadata,
 )
@@ -48,6 +49,10 @@ def _catalog_service(
         override = admin_level_full_overrides.get(iso3.upper())
         if override is not None:
             meta = {**meta, "admin_level_full": override}
+    if not meta and has_cod_ab_fields(version_dir):
+        logger.warning(
+            "No COD_Global_Metadata row for %s, keeping old fields", service_name
+        )
     if not changed:
         if not meta or not metadata_is_stale(version_dir, meta):
             return
