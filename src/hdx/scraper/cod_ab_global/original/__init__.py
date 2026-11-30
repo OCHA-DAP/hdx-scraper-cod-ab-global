@@ -100,17 +100,17 @@ def run(original_dir: Path) -> None:
                 changed_services[sn] = changed
             except Exception:
                 logger.exception("Extraction failed for %s, skipping", sn)
-                changed_services[sn] = False
 
     write_json_state(fingerprints_path, new_fingerprints)
     remove_stale_services(services, original_dir)
 
-    for service_name in sorted(services):
+    # Failed services store no fingerprint and stay uncataloged until re-extracted.
+    for service_name in sorted(changed_services):
         _catalog_service(
             original_dir,
             service_name,
             metadata.get(service_name.lower()),
-            changed=changed_services.get(service_name, False),
+            changed=changed_services[service_name],
         )
 
     try:

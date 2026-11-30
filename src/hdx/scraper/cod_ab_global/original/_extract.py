@@ -80,13 +80,9 @@ def extract_service(
         license="CC-BY-3.0-IGO",
         timeout=300,
     )
-    try:
-        extract_arcgis_catalog(
-            service_url, version_dir, layer_exclude=["*_em"], options=options
-        )
-    except Exception:
-        logger.exception("Extraction failed for %s", service_name)
-        return layer_updated, True
+    extract_arcgis_catalog(
+        service_url, version_dir, layer_exclude=["*_em"], options=options
+    )
 
     for parquet_path in version_dir.glob("*/*.parquet"):
         tmp_path = parquet_path.with_suffix(".gpq2.tmp")
