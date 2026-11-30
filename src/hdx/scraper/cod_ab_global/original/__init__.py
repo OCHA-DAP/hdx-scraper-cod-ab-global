@@ -7,6 +7,7 @@ ArcGIS lastEditDate fingerprint is unchanged. Metadata-only changes re-catalog i
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+from shutil import rmtree
 from subprocess import CalledProcessError
 
 from hdx.scraper.cod_ab_global.catalog import (
@@ -37,12 +38,15 @@ logger = logging.getLogger(__name__)
 
 def _catalog_service(
     original_dir: Path, service_name: str, meta: dict | None, *, changed: bool
-) -> None:
-    """Catalog a re-extracted service, or refresh a stale one's metadata only."""
+) -> bool:
+    """Catalog a re-extracted service, or refresh a stale one's metadata only.
+
+    Returns False only when a re-extracted service failed to catalog.
+    """
     iso3, version = service_to_path(service_name)
     version_dir = original_dir / iso3 / version
     if not version_dir.exists():
-        return
+        return True
 
     if meta:
         override = admin_level_full_overrides.get(iso3.upper())
@@ -52,7 +56,7 @@ def _catalog_service(
         logger.warning("No COD_Global_Metadata row for %s", service_name)
     if not changed:
         if not meta or not metadata_is_stale(version_dir, meta):
-            return
+            return True
         logger.info("Updating metadata for %s", service_name)
         write_service_metadata(version_dir, service_name, meta)
 
@@ -67,6 +71,7 @@ def _catalog_service(
     # Left stale on a failed metadata-only add so the next run retries it.
     if meta and (added or changed):
         enrich_service_catalog(version_dir, meta)
+    return added or not changed
 
 
 def run(original_dir: Path) -> None:
@@ -86,6 +91,7 @@ def run(original_dir: Path) -> None:
 
     changed_services: dict[str, bool] = {}
     new_fingerprints: dict[str, dict[str, str]] = {}
+    rmtree(original_dir / ".extract", ignore_errors=True)
 
     with ThreadPoolExecutor(max_workers=16) as pool:
         futures = {
@@ -106,16 +112,18 @@ def run(original_dir: Path) -> None:
                 if sn.lower() in stored_fingerprints:
                     new_fingerprints[sn.lower()] = stored_fingerprints[sn.lower()]
 
-    write_json_state(fingerprints_path, new_fingerprints)
     remove_stale_services(services, original_dir)
 
     for service_name in sorted(changed_services):
-        _catalog_service(
+        if not _catalog_service(
             original_dir,
             service_name,
             metadata.get(service_name.lower()),
             changed=changed_services[service_name],
-        )
+        ):
+            # No fingerprint means the next run re-extracts and re-catalogs it.
+            new_fingerprints.pop(service_name.lower(), None)
+    write_json_state(fingerprints_path, new_fingerprints)
 
     try:
         _portolan(["stac-geoparquet"], cwd=original_dir)

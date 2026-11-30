@@ -161,6 +161,8 @@ Each tree fingerprints only its own immediate upstream input, independently:
   into the hidden `original/.extract/` and swaps it in only on success. A failure,
   including any failed layer in the extraction report, leaves the service's files and
   stored fingerprint as they were, skips cataloging it this run, and retries next run.
+  A re-extracted service whose `portolan add` fails stores no fingerprint, so the next
+  run re-extracts and re-tiles it.
   A skipped service whose `cod_ab:*` properties in `catalog.json` differ from its
   `COD_Global_Metadata` row (`original/_metadata.py::metadata_is_stale()`) gets a fresh
   `metadata.yaml`, a `portolan add` without re-tiling and re-enriched `cod_ab:*` fields.

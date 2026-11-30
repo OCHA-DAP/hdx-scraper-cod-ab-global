@@ -78,12 +78,26 @@ def extract_service(
     rmtree(staging_dir, ignore_errors=True)
     try:
         _extract_to(staging_dir, service_url, service_name, token, metadata)
-        rmtree(version_dir, ignore_errors=True)
-        version_dir.parent.mkdir(parents=True, exist_ok=True)
-        staging_dir.rename(version_dir)
+        _swap_in(staging_dir, version_dir)
     finally:
         rmtree(staging_dir, ignore_errors=True)
     return layer_updated, True
+
+
+def _swap_in(staging_dir: Path, version_dir: Path) -> None:
+    """Replace version_dir with staging_dir, restoring the old dir on failure."""
+    old_dir = staging_dir.with_name(f"{staging_dir.name}.old")
+    rmtree(old_dir, ignore_errors=True)
+    if version_dir.exists():
+        version_dir.rename(old_dir)
+    try:
+        version_dir.parent.mkdir(parents=True, exist_ok=True)
+        staging_dir.rename(version_dir)
+    except OSError:
+        if old_dir.exists():
+            old_dir.rename(version_dir)
+        raise
+    rmtree(old_dir, ignore_errors=True)
 
 
 def _extract_to(
