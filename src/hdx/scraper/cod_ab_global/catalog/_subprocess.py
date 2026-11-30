@@ -24,7 +24,7 @@ def portolan_add(
     *,
     datetime_: str | None = None,
     pmtiles: bool = True,
-) -> None:
+) -> bool:
     """Run `portolan add` for one service dir, logging (not raising) on failure."""
     args = ["add", rel_path, "--workers", workers, "--force"]
     if datetime_:
@@ -35,3 +35,5 @@ def portolan_add(
         _portolan(args, cwd=cwd)
     except (CalledProcessError, RuntimeError, ValueError, MemoryError):
         logger.warning("portolan add failed for %s (continuing)", rel_path)
+        return False
+    return True

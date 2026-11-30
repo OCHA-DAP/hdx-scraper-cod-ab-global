@@ -55,14 +55,15 @@ def _catalog_service(
         write_service_metadata(version_dir, service_name, meta)
 
     date_valid_on = (meta.get("date_valid_on") or "").strip() if meta else ""
-    portolan_add(
+    added = portolan_add(
         original_dir,
         f"{iso3}/{version}/",
         str(PORTOLAN_WORKERS),
         datetime_=date_valid_on or None,
         pmtiles=changed,
     )
-    if meta:
+    # Left stale on a failed metadata-only add so the next run retries it.
+    if meta and (added or changed):
         enrich_service_catalog(version_dir, meta)
 
 
