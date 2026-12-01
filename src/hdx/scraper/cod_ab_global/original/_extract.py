@@ -72,7 +72,53 @@ def extract_service(
         return layer_updated, False
 
     logger.info("Extracting %s (source changed)", service_name)
-    rmtree(version_dir, ignore_errors=True)
+    # Hidden staging dir: never synced, and version_dir survives a failure.
+    # Same <iso3>/<version> leaf names, since portolan derives titles from them.
+    staging_dir = original_dir / ".extract" / iso3 / version
+    rmtree(staging_dir, ignore_errors=True)
+    try:
+        _extract_to(staging_dir, service_url, service_name, token, metadata)
+        _swap_in(staging_dir, version_dir)
+    finally:
+        rmtree(staging_dir, ignore_errors=True)
+    return layer_updated, True
+
+
+def _swap_in(staging_dir: Path, version_dir: Path) -> None:
+    """Replace version_dir with staging_dir, restoring the old dir on failure."""
+    old_dir = staging_dir.with_name(f"{staging_dir.name}.old")
+    rmtree(old_dir, ignore_errors=True)
+    moved = version_dir.exists()
+    if moved:
+        version_dir.rename(old_dir)
+    try:
+        version_dir.parent.mkdir(parents=True, exist_ok=True)
+        staging_dir.rename(version_dir)
+    except OSError:
+        if moved:
+            old_dir.rename(version_dir)
+        raise
+    rmtree(old_dir, ignore_errors=True)
+
+
+def reset_staging(original_dir: Path) -> None:
+    """Restore old service dirs a crash left mid-swap, then clear .extract/."""
+    staging_root = original_dir / ".extract"
+    for old_dir in staging_root.glob("*/*.old"):
+        version_dir = original_dir / old_dir.parent.name / old_dir.name[: -len(".old")]
+        if not version_dir.exists():
+            version_dir.parent.mkdir(parents=True, exist_ok=True)
+            old_dir.rename(version_dir)
+    rmtree(staging_root, ignore_errors=True)
+
+
+def _extract_to(
+    output_dir: Path,
+    service_url: str,
+    service_name: str,
+    token: str,
+    metadata: dict[str, dict],
+) -> None:
     options = ExtractionOptions(
         token=token,
         output_crs="EPSG:4326",
@@ -80,22 +126,20 @@ def extract_service(
         license="CC-BY-3.0-IGO",
         timeout=300,
     )
-    try:
-        extract_arcgis_catalog(
-            service_url, version_dir, layer_exclude=["*_em"], options=options
-        )
-    except Exception:
-        logger.exception("Extraction failed for %s", service_name)
-        return layer_updated, True
+    report = extract_arcgis_catalog(
+        service_url, output_dir, layer_exclude=["*_em"], options=options
+    )
+    if report.summary.failed:
+        msg = f"{report.summary.failed} layer(s) failed to extract for {service_name}"
+        raise RuntimeError(msg)
 
-    for parquet_path in version_dir.glob("*/*.parquet"):
+    for parquet_path in output_dir.glob("*/*.parquet"):
         tmp_path = parquet_path.with_suffix(".gpq2.tmp")
         _write_gpq2(parquet_path, tmp_path)
         tmp_path.replace(parquet_path)
 
     meta = metadata.get(service_name.lower())
-    write_service_metadata(version_dir, service_name, meta)
-    return layer_updated, True
+    write_service_metadata(output_dir, service_name, meta)
 
 
 def remove_stale_services(services: list[str], work_dir: Path) -> None:

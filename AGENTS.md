@@ -59,7 +59,8 @@ Stages, in order:
    unchanged. The root `catalog.json` is uploaded every run.
 7. `hdx_export.run()`: builds GDBs and CSVs for `original` and `matched` into
    `HDX_EXPORT_OUTPUT_DIR`. With `HDX_EXPORT_PUSH=true` it pushes each dataset whose data
-   fingerprint differs from `../.hdx_export/push_state.json` for the configured site.
+   fingerprint differs from `../.hdx_export/push_state.json` for the configured site. The
+   metadata fingerprint also hashes each service's `cod_ab:*` catalog fields.
    Changes to dataset metadata code (notes, tags, `cod_level`) alone do not trigger a push.
 
 Set `PORTOLAN_WORK_DIR=./portolan` in `.env` for a persistent, gitignored work directory.
@@ -156,7 +157,21 @@ Each tree fingerprints only its own immediate upstream input, independently:
 - **`original/`**: `original/_extract.py::extract_service()` fetches `editingInfo.lastEditDate`
   per ArcGIS layer and compares it to the value stored in `original/.state/fingerprints.json`.
   A service is skipped (no ArcGIS re-extraction) only if every layer's timestamp is
-  unchanged, any change re-extracts the whole service via `extract_arcgis_catalog()`.
+  unchanged, any change re-extracts the whole service via `extract_arcgis_catalog()`
+  into the hidden `original/.extract/` and swaps it in only on success. A failure,
+  including any failed layer in the extraction report, leaves the service's files and
+  stored fingerprint as they were, skips cataloging it this run, and retries next run.
+  A re-extracted service whose `portolan add` fails stores no fingerprint, so the next
+  run re-extracts and re-tiles it.
+  A skipped service whose `cod_ab:*` properties in `catalog.json` differ from its
+  `COD_Global_Metadata` row (`original/_metadata.py::metadata_is_stale()`) gets a fresh
+  `metadata.yaml`, a `portolan add` without re-tiling and re-enriched `cod_ab:*` fields.
+  The update is held, with a warning, while it would change `version` or
+  `admin_level_full` to something the served layers lack
+  (`original/_metadata.py::metadata_ahead_of_data()`): a `latest` row naming a version
+  with no `original/<iso3>/<version>/`, a versioned row naming another version, or a
+  level deeper than the deepest admin parquet. Re-extracted services are not held.
+  Downstream trees react only when `admin_level_full` changes, which picks a different seed.
 - **`extended/`, `matched/`**: each fingerprints its deepest upstream seed parquet as
   `[size, mtime_ns]` (`catalog/_tree.py::file_fingerprint()`), stored in
   `<tree>/.state/fingerprints.json`. A service is reprocessed only if that fingerprint

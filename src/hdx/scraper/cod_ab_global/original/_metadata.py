@@ -6,6 +6,7 @@ from pathlib import Path
 import yaml
 from hdx.location.country import Country
 
+from hdx.scraper.cod_ab_global.catalog import admin_layers, read_catalog
 from hdx.scraper.cod_ab_global.config import ARCGIS_SERVICES_URL
 
 # Mirrors refactor.py's column list; written as cod_ab:* STAC properties so
@@ -44,21 +45,75 @@ _COD_AB_METADATA_FIELDS = [
 ]
 
 
-def enrich_service_catalog(service_dir: Path, meta: dict) -> None:
-    """Write COD_Global_Metadata fields as cod_ab:* properties in catalog.json."""
-    catalog_path = service_dir / "catalog.json"
-    if not catalog_path.exists():
-        return
-    data = json.loads(catalog_path.read_text())
+def expected_cod_ab_fields(meta: dict) -> dict:
+    """Return the cod_ab:* properties a service's catalog.json should hold."""
+    fields = {}
     for field in _COD_AB_METADATA_FIELDS:
         value = meta.get(field)
         if value is not None and str(value).strip():
-            data[f"cod_ab:{field}"] = value
+            fields[f"cod_ab:{field}"] = value
     iso3 = (meta.get("country_iso3") or "").upper()
-    if "cod_ab:country_iso2" not in data:
+    if "cod_ab:country_iso2" not in fields:
         iso2 = Country.get_iso2_from_iso3(iso3) if iso3 else None
         if iso2:
-            data["cod_ab:country_iso2"] = iso2
+            fields["cod_ab:country_iso2"] = iso2
+    return fields
+
+
+def _current_cod_ab_fields(data: dict) -> dict:
+    return {k: v for k, v in data.items() if k.startswith("cod_ab:")}
+
+
+def metadata_is_stale(service_dir: Path, meta: dict) -> bool:
+    """Return True if catalog.json's cod_ab:* properties differ from `meta`."""
+    if not (service_dir / "catalog.json").exists():
+        return False
+    data = read_catalog(service_dir)
+    return _current_cod_ab_fields(data) != expected_cod_ab_fields(meta)
+
+
+def metadata_ahead_of_data(service_dir: Path, meta: dict) -> str | None:
+    """Return why `meta` describes data not yet served, or None if it matches."""
+    current = read_catalog(service_dir)
+    iso3, dir_version = service_dir.parent.name, service_dir.name
+
+    # Only a value the catalog already publishes can be held back.
+    new_version = str(meta.get("version") or "").strip().lower()
+    if (
+        "cod_ab:version" in current
+        and new_version
+        and new_version != str(current["cod_ab:version"]).lower()
+    ):
+        published = dir_version if dir_version != "latest" else None
+        if published is None and not (service_dir.parent / new_version).exists():
+            return f"version {new_version} has no published service"
+        if published is not None and new_version != published:
+            return f"version {new_version} does not match service {published}"
+
+    try:
+        new_level = int(meta.get("admin_level_full"))
+    except (TypeError, ValueError):
+        return None
+    if (
+        "cod_ab:admin_level_full" in current
+        and new_level != current["cod_ab:admin_level_full"]
+    ):
+        layers = admin_layers(service_dir, iso3)
+        deepest = layers[-1][0] if layers else None
+        if deepest is not None and new_level > deepest:
+            return f"admin_level_full {new_level} exceeds served admin{deepest}"
+    return None
+
+
+def enrich_service_catalog(service_dir: Path, meta: dict) -> None:
+    """Write COD_Global_Metadata fields as cod_ab:* properties in catalog.json."""
+    catalog_path = service_dir / "catalog.json"
+    data = read_catalog(service_dir)
+    if not data:
+        return
+    for key in _current_cod_ab_fields(data):
+        del data[key]
+    data.update(expected_cod_ab_fields(meta))
     catalog_path.write_text(json.dumps(data, indent=2))
 
 

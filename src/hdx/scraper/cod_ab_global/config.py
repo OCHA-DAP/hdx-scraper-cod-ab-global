@@ -67,10 +67,11 @@ HDX_EXPORT_OUTPUT_DIR = getenv("HDX_EXPORT_OUTPUT_DIR", "")
 # never pushes to HDX by accident.
 HDX_EXPORT_PUSH = getenv("HDX_EXPORT_PUSH", "false").strip().lower() == "true"
 
-# ArcGIS's COD_Global_Metadata table under-reports admin_level_full for these
-# countries relative to their actual adm{N}/original.parquet depth.
+# COD_Global_Metadata under-reports admin_level_full for these services.
 admin_level_full_overrides = {
-    "QAT": 3,
+    "cod_ab_qat": 3,
+    "cod_ab_qat_v01": 2,
+    "cod_ab_qat_v02": 3,
 }
 
 ADMIN_NAME_FIELD = "adm{n}_name"

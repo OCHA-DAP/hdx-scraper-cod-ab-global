@@ -1,7 +1,11 @@
 """Build each HDX resource (boundaries/pcodes/metadata) if its input changed."""
 
+import json
 import logging
+from hashlib import sha256
 from pathlib import Path
+
+from hdx.scraper.cod_ab_global.catalog import read_catalog
 
 from . import state
 from .boundaries import build_boundaries_gdb
@@ -57,6 +61,17 @@ def build_pcodes_resource(
     return True, fingerprint
 
 
+def _metadata_fingerprint(version_dirs: list[tuple[str, Path]]) -> dict[str, str]:
+    """Hash each service's cod_ab:* catalog.json properties."""
+    hashes = {}
+    for iso3, version_dir in version_dirs:
+        catalog = read_catalog(version_dir)
+        fields = {k: v for k, v in catalog.items() if k.startswith("cod_ab:")}
+        payload = json.dumps(fields, sort_keys=True, default=str).encode()
+        hashes[f"{iso3}/{version_dir.name}"] = sha256(payload).hexdigest()
+    return hashes
+
+
 def build_metadata_resource(
     original_dir: Path, work_dir: Path, output_dir: Path
 ) -> tuple[bool, dict]:
@@ -67,7 +82,10 @@ def build_metadata_resource(
         *iter_included_version_dirs(original_dir, "latest"),
         *iter_included_version_dirs(original_dir, "historic"),
     ]
-    fingerprint = state.build_fingerprint(version_dirs)
+    fingerprint = {
+        **state.build_fingerprint(version_dirs),
+        "metadata": _metadata_fingerprint(version_dirs),
+    }
     if not state.is_stale(work_dir, "metadata", "all", fingerprint, output_path):
         logger.info("Skipping unchanged metadata")
         return False, fingerprint
